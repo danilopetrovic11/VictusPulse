@@ -10,11 +10,11 @@ BASE='https://wallhaven.cc'
 def fetch(url,limit,params=None):
     import requests
     with requests.get(url,params=params,timeout=(4,9),stream=True,allow_redirects=False) as r:
-        if r.status_code==429:raise RuntimeError('Wallhaven rate limit reached. Try again in a minute.')
+        if r.status_code==429:raise RuntimeError('Wallhaven is limiting requests. Wait a minute and try again.')
         if r.status_code!=200:raise RuntimeError(f'Wallhaven unavailable (HTTP {r.status_code}).')
         data=bytearray()
         for block in r.iter_content(65536):
-            if len(data)+len(block)>limit:raise ValueError('File too large')
+            if len(data)+len(block)>limit:raise ValueError(f'This file exceeds the {limit // 1048576} MiB download limit.')
             data.extend(block)
         return bytes(data)
 
@@ -50,7 +50,7 @@ def download(path,url):
     p.parent.mkdir(parents=True,exist_ok=True)
     if p.exists():
         if QImageReader(str(p)).canRead():return path
-        raise RuntimeError('Cannot read the local file. Move it and try again.')
+        raise RuntimeError('Pulse can’t open the existing wallpaper. Move it out of the folder and try again.')
     data=fetch(url,50*1024**2)
     if QThread.currentThread().isInterruptionRequested():raise RuntimeError('Operation cancelled')
     with NamedTemporaryFile(dir=p.parent,delete=False) as tmp:
