@@ -1014,12 +1014,12 @@ class Pulse(QMainWindow):
         self.choices(a,'hp',modes)
         label(a,'Linux power mode',17,'#ffffff',650)
         self.choices(a,'linux',power)
-        self.profile_hint=sub(a,'Power settings can also change the HP profile.')
+        self.profile_hint=sub(a,'Changing power mode may switch the HP profile too.')
         b=panel(r)
         label(b,'Cooling',17,'#ffffff',650)
         self.choices(b,'fan',fans)
         self.rpm=label(b,'—',21,mint,650)
-        self.fan_hint=sub(b,'Auto lets HP firmware control both fans.')
+        self.fan_hint=sub(b,'In Auto mode, HP firmware controls both fans.')
         c=panel(l)
         c.parentWidget().setMaximumHeight(105)
         self.quick=label(c,'',14,'#cad6ea')
@@ -1188,7 +1188,7 @@ class Pulse(QMainWindow):
             if self.request_popup:self.quickpanel.hide()
             if self.request_popup or self.isVisible():
                 QMessageBox.warning(self if self.isVisible() else None,'Victus Pulse',str(r))
-        self.note(str(r) if isinstance(r,Exception) else 'System confirmed the change')
+        self.note(str(r) if isinstance(r,Exception) else 'Settings applied')
         self.tick()
     def tick(self):
         if self.polling:return
@@ -1226,12 +1226,12 @@ class Pulse(QMainWindow):
             if d['light'] is not None:available.append('Display')
             routes=caps.get('routes',{})
             auth='polkit' in routes.values()
-            self.fan_hint.setText('KDE will ask you to authorize fan controls.' if routes.get('fan')=='polkit' else 'Auto lets HP firmware control both fans.')
+            self.fan_hint.setText('KDE will ask for permission to change fan speed.' if routes.get('fan')=='polkit' else 'In Auto mode, HP firmware controls both fans.')
             self.refresh_access()
             protected=[modes[k] for k,r in caps.get('profile_routes',{}).items() if r=='polkit']
             if routes.get('fan')=='polkit':protected.append('fans')
             via_linux=any(r.startswith('linux/') for r in caps.get('profile_routes',{}).values())
-            self.profile_hint.setText('Quick profiles also change Linux power settings.' if via_linux else 'Power settings can also change the HP profile.')
+            self.profile_hint.setText('Switching profiles also changes Linux power settings.' if via_linux else 'Changing power mode may switch the HP profile too.')
             self.support.setText('Available controls   ·   '+('   /   '.join(available) or 'Monitoring only')+
                 ('\nKDE authorization required for '+', '.join(protected) if protected else '\nHP quick access enabled' if 'helper' in routes.values() else ''))
             for k,opts in self.controls.items():
@@ -1276,7 +1276,7 @@ class Pulse(QMainWindow):
         self.traymenu=QMenu(self)
         self.traymenu.addAction('Open Victus Pulse',self.restore)
         self.traymenu.addSeparator()
-        self.traymenu.addAction('Quit',self.exit_all)
+        self.traymenu.addAction('Quit Victus Pulse',self.exit_all)
         try:
             if 'KDE' not in os.getenv('XDG_CURRENT_DESKTOP',''):raise ImportError()
             from plasmatray import PlasmaTray
