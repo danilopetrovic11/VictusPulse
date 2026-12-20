@@ -6,7 +6,9 @@ See the [README](README.md) for installation, updates and removal.
 
 Pulse reads the sensors every two seconds. The charts show the last two minutes of CPU, GPU and memory use. A dash indicates missing data. Pulse skips polling a suspended GPU. Network speeds combine Ethernet and Wi-Fi, and disk activity is aggregated across drives.
 
-Choose a **Linux power mode** first, then an **HP thermal profile** if needed. KDE, the power service and Victus Control can change the active profile later. The highlighted buttons reflect the state reported by the system. Avoid changing settings from multiple apps at once.
+If you use both sets of controls, choose **Linux power mode** first. Changing it can also switch the **HP thermal profile**. Check the highlighted buttons to see which settings are active.
+
+If a profile keeps changing on its own, check the rules in **Appearance**, then check KDE’s power settings. If you also run Victus Control, use just one app to manage the fans.
 
 Under **Cooling**, select **Auto** to let the HP firmware control both fans or **Max** to request maximum cooling. Settings may persist after Pulse closes. The two RPM readings show actual fan speeds.
 
@@ -14,7 +16,7 @@ Under **Cooling**, select **Auto** to let the HP firmware control both fans or *
 
 Left-click the red V in the Plasma tray. If the icon is hidden, expand the tray. The popup shows CPU, GPU, memory, SSD temperature, battery status and both fan speeds. Fan and thermal profile controls affect the computer. The four style buttons change only the Pulse accent color.
 
-Press Esc or click outside to dismiss the popup. **Open app** returns to the main window. With the tray active, closing the window keeps monitoring running. Right-click the icon and choose **Quit** to stop the whole app. Export the CSV first if you need the history.
+Press Esc or click outside to dismiss the popup. **Open app** returns to the main window. With the tray active, closing the window keeps monitoring running. To stop monitoring, right-click the icon and choose **Quit Victus Pulse**. Save your readings with **Export CSV** before you quit.
 
 To start directly in the tray, run `./pulse.py --tray` from the source directory. Pulse does not enable automatic startup. Launching it again reopens the existing window. On KDE Wayland, Pulse prefers XWayland for popup positioning. With python-dbus, Plasma supplies the activation point. The popup opens below a top panel or above a bottom panel and stays within the screen near corners. The Qt fallback uses the pointer position.
 
