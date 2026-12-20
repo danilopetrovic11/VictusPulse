@@ -1,4 +1,12 @@
-# Windows PowerShell. Read the HP fan table without writing to firmware.
+<#
+.SYNOPSIS
+    Save the HP fan table as a CSV next to this script.
+.EXAMPLE
+    .\ReadHPCurves.ps1 -ThermalProfile Balanced
+.NOTES
+    Select the profile in OMEN Gaming Hub first. ThermalProfile only labels
+    the export. This script reads the table and leaves the firmware unchanged.
+#>
 [CmdletBinding()]
 param([ValidateSet("Balanced","Performance","Eco","Other")][string]$ThermalProfile="Other")
 $ErrorActionPreference = 'Stop'
@@ -15,7 +23,7 @@ $request = New-CimInstance -Namespace root/wmi -ClassName hpqBDataIn -ClientOnly
 }
 $response = Invoke-CimMethod -InputObject $method -MethodName hpqBIOSInt128 -Arguments @{InData=$request}
 $out = $response.OutData
-if ($null -eq $out -or $out.rwReturnCode -ne 0) { throw 'This BIOS does not support reading the fan table.' }
+if ($null -eq $out -or $out.rwReturnCode -ne 0) { throw 'Could not read the fan table. This BIOS may not expose it.' }
 $bytes = $out.Data
 $n = [int]$bytes[1]
 if ($bytes[0] -ne 2 -or $n -lt 1 -or $n -gt 42 -or $bytes.Length -lt (2+3*$n)) { throw 'Unrecognized table format.' }
