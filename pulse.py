@@ -15,9 +15,9 @@ H=S/'class/hwmon'
 V='dev.radhey.VictusControl1'
 K=['busctl','--user']
 KD=['org.kde.Solid.PowerManagement','/org/kde/ScreenBrightness/display0','org.kde.ScreenBrightness.Display']
-modes={'quiet':'Silenzioso','cool':'Fresco','balanced':'Bilanciato','performance':'Prestazioni'}
-fans={'2':'Automatiche','0':'Massime'}
-power={'power-saver':'Risparmio','balanced':'Bilanciato','performance':'Prestazioni'}
+modes={'quiet':'Quiet','cool':'Cool','balanced':'Balanced','performance':'Performance'}
+fans={'2':'Auto','0':'Max'}
+power={'power-saver':'Power saver','balanced':'Balanced','performance':'Performance'}
 mint='#ff6271'
 blue='#98afff'
 gold='#ffbb74'
@@ -31,7 +31,7 @@ def fmt(x,u='',n=0):
     return '—' if x is None else f'{x:.{n}f}'+u
 def run(*a):
     p=subprocess.run(a,capture_output=True,text=True,timeout=5)
-    if p.returncode:raise RuntimeError(p.stderr.strip() or 'Comando rifiutato')
+    if p.returncode:raise RuntimeError(p.stderr.strip() or 'Command rejected')
     return p.stdout.strip()
 def attempt(*args):
     try:return run(*args)
@@ -123,15 +123,15 @@ def admin_request(command,*args):
     try:
         proc=subprocess.run(['/usr/bin/pkexec','--disable-internal-agent',str(command),*args],
                             text=True,capture_output=True,timeout=110)
-    except subprocess.TimeoutExpired:raise RuntimeError('Tempo di autorizzazione scaduto')
-    if proc.returncode==126:raise RuntimeError('Richiesta annullata')
-    if proc.returncode==127:raise RuntimeError('Accesso negato. Verifica Polkit e la sessione KDE.')
-    if proc.returncode:raise RuntimeError(proc.stderr.strip() or 'Comando HP non confermato')
+    except subprocess.TimeoutExpired:raise RuntimeError('Authorization timed out')
+    if proc.returncode==126:raise RuntimeError('Request cancelled')
+    if proc.returncode==127:raise RuntimeError('Access denied. Check Polkit and your KDE session.')
+    if proc.returncode:raise RuntimeError(proc.stderr.strip() or 'HP command not confirmed')
 
 def setup_access(enable):
-    admin_request(ROOT/'configura-hp','install' if enable else 'remove')
+    admin_request(ROOT/'configure-hp','install' if enable else 'remove')
     time.sleep(1)
-    if installed_control()!=enable:raise RuntimeError('Configurazione non confermata')
+    if installed_control()!=enable:raise RuntimeError('Setup could not be verified')
     if enable:
         for kind in ('fan','hp'):
             node=hp_node(kind)
@@ -150,7 +150,7 @@ def write_hp(kind,value,backend):
     node=hp_node(kind)
     allowed=fans if kind=='fan' else modes
     if node is None or value not in allowed or (kind=='hp' and value not in read(A/'platform_profile_choices').split()):
-        raise RuntimeError('Dispositivo o modalità HP non disponibile')
+        raise RuntimeError('HP device or mode unavailable')
     if backend=='helper':
         admin_request(HELPER,kind,value)
     elif backend=='direct':
@@ -160,11 +160,11 @@ def write_hp(kind,value,backend):
             proc=subprocess.run(['/usr/bin/pkexec','--disable-internal-agent','/usr/bin/tee','--',str(node)],
                                 input=value+'\n',text=True,capture_output=True,timeout=90)
         except subprocess.TimeoutExpired:
-            raise RuntimeError('Tempo di autorizzazione scaduto. Verifica lo stato del dispositivo.')
-        if proc.returncode==126:raise RuntimeError('Autorizzazione annullata. Nessuna modifica richiesta al driver.')
-        if proc.returncode==127:raise RuntimeError('Autorizzazione negata o agente Polkit assente. Avvia Pulse dal menu KDE.')
-        if proc.returncode:raise RuntimeError(proc.stderr.strip() or 'Scrittura HP rifiutata dal driver')
-    else:raise RuntimeError('Nessun metodo di controllo HP disponibile')
+            raise RuntimeError('Authorization timed out. Check the device status.')
+        if proc.returncode==126:raise RuntimeError('Authorization cancelled. No changes were sent to the driver.')
+        if proc.returncode==127:raise RuntimeError('Authorization denied or Polkit agent missing. Launch Pulse from the KDE menu.')
+        if proc.returncode:raise RuntimeError(proc.stderr.strip() or 'The driver rejected the HP setting')
+    else:raise RuntimeError('No HP control interface available')
 
 def profile_routes(backend,choices,linux):
     routes={k:backend for k in choices if k in modes and backend}
@@ -193,7 +193,7 @@ def set_linked_profile(value,target):
         if read(A/'platform_profile')==value and run('powerprofilesctl','get')==target:return
     if before in power and run('powerprofilesctl','get')==target:
         run('powerprofilesctl','set',before)
-    raise RuntimeError('Il firmware non ha confermato il profilo richiesto. Verifica il profilo attivo.')
+    raise RuntimeError('The firmware did not confirm the requested profile. Check the active profile.')
 
 def capabilities():
     import json
@@ -213,43 +213,43 @@ def capabilities():
             'routes':routes,'service':routes['hp']=='victusd'}
 
 def power_label(d):
-    if d['batteria'] is None:return 'Rete' if d['rete']=='1' else ''
-    return {'0':'Batteria','1':'Rete'}.get(d['rete'],'')+'  '+fmt(d['batteria'],'%')
+    if d['battery_pct'] is None:return 'AC power' if d['ac_power']=='1' else ''
+    return {'0':'Battery','1':'AC power'}.get(d['ac_power'],'')+'  '+fmt(d['battery_pct'],'%')
 HW=discover()
 B=HW['battery']
 KD[1]=brightness_path()
 
 def bright(prop):
-    if not KD[1]:raise RuntimeError('Schermo interno non rilevato')
+    if not KD[1]:raise RuntimeError('Internal display not detected')
     return int(run(*K,'get-property',*KD,prop).split()[-1])
 def change(kind,value):
     if kind=='linux':
         if value not in power:raise ValueError()
         run('powerprofilesctl','set',value)
-        if run('powerprofilesctl','get')!=value:raise RuntimeError('Profilo di sistema non confermato')
+        if run('powerprofilesctl','get')!=value:raise RuntimeError('System profile not confirmed')
     elif kind=='light':
         v=round(bright('MaxBrightness')*max(5,min(100,int(value)))/100)
         run(*K,'call',*KD,'SetBrightness','iu',str(v),'0')
         time.sleep(.45)
-        if abs(bright('Brightness')-v)>2:raise RuntimeError('Luminosità non confermata da KDE')
+        if abs(bright('Brightness')-v)>2:raise RuntimeError('KDE did not confirm the brightness change')
     else:
         fan=kind=='fan'
         if value not in (fans if fan else modes):raise ValueError()
         caps=capabilities()
-        if value not in caps[kind]:raise RuntimeError('Comando non disponibile su questo sistema')
+        if value not in caps[kind]:raise RuntimeError('Command unavailable on this system')
         route=route_for(caps,kind,value)
         if route.startswith('linux/'):return set_linked_profile(value,route.split('/')[1])
         if route=='victusd':
             result=run('busctl','call',V,'/dev/radhey/VictusControl1',V,
                        'SetFanMode' if fan else 'SetHardwareProfile','s',
                        {'2':'auto','0':'max'}[value] if fan else value)
-            if result!='b true':raise RuntimeError('Richiesta rifiutata da victusd')
+            if result!='b true':raise RuntimeError('victusd rejected the request')
         else:
             write_hp(kind,value,route)
         for _ in range(8):
             time.sleep(.15)
             if (read(sensor('hp')/'pwm1_enable') if fan else read(A/'platform_profile'))==value:return
-        raise RuntimeError('Il firmware non conferma la modifica')
+        raise RuntimeError('The firmware did not confirm the change')
 def sensor(name):
     return next((d for d in H.glob('hwmon*') if read(d/'name')==name),H/'missing')
 def counters():
@@ -289,14 +289,14 @@ class Monitor:
         busy,total=self.cpu_times()
         usage=100*(busy-self.cpu[0])/max(.001,total-self.cpu[1])
         self.cpu=busy,total
-        return dict(ora=datetime.datetime.now().isoformat(timespec='seconds'),cpu_pct=usage,
+        return dict(timestamp=datetime.datetime.now().isoformat(timespec='seconds'),cpu_pct=usage,
           cpu_C=temperature(H),cpu_MHz=freq,
-          gpu_pct=g[0],gpu_C=g[1],gpu_W=g[2],vram_MiB=g[3],vram_tot_MiB=g[4],gpu_MHz=g[5],gpu_riposo=asleep,
+          gpu_pct=g[0],gpu_C=g[1],gpu_W=g[2],vram_MiB=g[3],vram_tot_MiB=g[4],gpu_MHz=g[5],gpu_asleep=asleep,
           ram_pct=m.percent,ram_GiB=(m.total-m.available)/2**30,tot_GiB=m.total/2**30,
           fan1=num(hp/'fan1_input'),fan2=num(hp/'fan2_input'),fan=read(hp/'pwm1_enable'),
           hp=read(A/'platform_profile'),linux=linux,light=light,
-          batteria=num(B/'capacity'),rete=ac,
-          ssd_C=num(sensor('nvme')/'temp1_input',1000),download=rates[0],upload=rates[1],lettura=rates[2],scrittura=rates[3])
+          battery_pct=num(B/'capacity'),ac_power=ac,
+          ssd_C=num(sensor('nvme')/'temp1_input',1000),download=rates[0],upload=rates[1],read_MiBs=rates[2],write_MiBs=rates[3])
 def processes():
     rows=[]
     for p in ps.process_iter():
@@ -385,7 +385,7 @@ def navicon(i):
     paint.end()
     return QIcon(pic)
 
-COLORS=[('Rosso','#ff4056'),('Viola','#ae8aff'),('Ghiaccio','#53cbff'),('Menta','#65e8c1')]
+COLORS=[('Red','#ff4056'),('Purple','#ae8aff'),('Ice','#53cbff'),('Mint','#65e8c1')]
 class QuickPanel(QFrame):
     def __init__(self,owner):
         super().__init__(None,Qt.WindowType.Popup|Qt.WindowType.FramelessWindowHint)
@@ -412,11 +412,11 @@ class QuickPanel(QFrame):
             p.setSpacing(3)
             label(p,name,11,c,750)
             self.sensors[name]=(label(p,'—',20,'#ffffff',700),label(p,'—',11,'#b8b8c5'))
-        self.rpm=label(box,'Ventole   ·   Lettura…',13,'#eeeeff',650)
+        self.rpm=label(box,'Reading fan speeds…',13,'#eeeeff',650)
         self.switches(box,'fan',fans)
-        label(box,'PROFILO TERMICO HP',11,'#ababba',750)
+        label(box,'HP THERMAL PROFILE',11,'#ababba',750)
         self.switches(box,'hp',modes)
-        label(box,'STILE',11,'#ababba',750)
+        label(box,'STYLE',11,'#ababba',750)
         r=row(box)
         r.setSpacing(5)
         for name,c in COLORS:
@@ -425,9 +425,9 @@ class QuickPanel(QFrame):
             b.setStyleSheet('QPushButton{color:'+c+';border-bottom:2px solid '+c+'} QPushButton:checked{background:'+c+';color:#101014}')
             self.colors[c]=b
         h=row(box)
-        self.stamp=label(h,'In attesa…',11,'#b8b8c5')
+        self.stamp=label(h,'Waiting…',11,'#b8b8c5')
         h.addStretch()
-        button(h,'Apri app  ↗',owner.restore)
+        button(h,'Open app  ↗',owner.restore)
         self.restyle(owner.pref.value('accent','#ff4056'))
     def switches(self,l,key,opts):
         self.actions[key]={}
@@ -449,10 +449,10 @@ class QuickPanel(QFrame):
         for k in ('cpu','gpu'):
             main,small=self.sensors[k.upper()]
             main.setText(fmt(d[k+'_C'],' °C'))
-            small.setText('In riposo' if k=='gpu' and d['gpu_riposo'] else fmt(d[k+'_pct'],'% utilizzo'))
+            small.setText('Sleeping' if k=='gpu' and d['gpu_asleep'] else fmt(d[k+'_pct'],'% usage'))
         self.sensors['RAM'][0].setText(fmt(d['ram_pct'],' %'))
         self.sensors['RAM'][1].setText(fmt(d['ram_GiB'],' GiB',1))
-        self.rpm.setText('Ventola 1   '+fmt(d['fan1'],' rpm')+'       Ventola 2   '+fmt(d['fan2'],' rpm'))
+        self.rpm.setText('Fan 1   '+fmt(d['fan1'],' rpm')+'       Fan 2   '+fmt(d['fan2'],' rpm'))
         if not self.owner.busy:
             for key,opts in self.actions.items():
                 for k,b in opts.items():
@@ -460,7 +460,7 @@ class QuickPanel(QFrame):
                     b.setChecked(src.isChecked())
                     b.setEnabled(src.isEnabled())
                     b.setToolTip(src.toolTip())
-            self.stamp.setText('SSD  '+fmt(d['ssd_C'],' °C')+'    ·    '+d['ora'][-8:])
+            self.stamp.setText('SSD  '+fmt(d['ssd_C'],' °C')+'    ·    '+d['timestamp'][-8:])
     @staticmethod
     def placement(pos,screen,area,size):
         # Clamp horizontally only when centring would run off screen.
@@ -505,20 +505,21 @@ class QuickPanel(QFrame):
         else:super().keyPressEvent(event)
 
 def hp_table(path):
-    if path.stat().st_size>32768:raise ValueError('File troppo grande')
+    if path.stat().st_size>32768:raise ValueError('File too large')
     with path.open(encoding='utf-8-sig',newline='') as f:
         rows=list(csv.DictReader(f,delimiter=';'))
-    if not 1<=len(rows)<=42:raise ValueError('Numero di livelli non valido')
+    if not 1<=len(rows)<=42:raise ValueError('Invalid number of fan levels')
     result=[]
     profile=rows[0]['profile']
-    if profile not in ('Bilanciato','Prestazioni','Eco','Altro'):raise ValueError('Etichetta profilo non valida')
+    legacy={'Bilanciato':'Balanced','Prestazioni':'Performance','Altro':'Other'}
+    if legacy.get(profile,profile) not in ('Balanced','Performance','Eco','Other'):raise ValueError('Invalid profile label')
     for r in rows:
         if not HW['board'] or not HW['bios'] or r['board']!=HW['board'] or r['bios']!=HW['bios'] or profile!=r['profile']:
-            raise ValueError('Scheda, BIOS o profilo non corrispondenti')
+            raise ValueError('Board, BIOS or profile mismatch')
         levels=[int(r[k]) for k in ('temperature_C','fan1_level','fan2_level')]
-        if not all(0<=v<=255 for v in levels) or levels[0]>125:raise ValueError('Valori fuori intervallo')
+        if not all(0<=v<=255 for v in levels) or levels[0]>125:raise ValueError('Values out of range')
         result.append(levels)
-    return profile,result
+    return legacy.get(profile,profile),result
 
 class Pulse(QMainWindow):
     def __init__(self):
@@ -582,17 +583,17 @@ class Pulse(QMainWindow):
         outer.setContentsMargins(22,18,22,15)
         outer.setSpacing(15)
         top=row(outer)
-        self.heading=label(top,'PANORAMICA',24,'#ffffff',800)
+        self.heading=label(top,'OVERVIEW',24,'#ffffff',800)
         top.addStretch()
         self.heading.setMinimumWidth(255)
         sub(top,HW['cpu']+'    /    '+HW['gpu'])
         self.ac=label(top,'',14,'#e1e2ea',650)
         self.stack=QStackedWidget()
         self.navgroup=QButtonGroup(self)
-        for i,(name,fn) in enumerate([('Panoramica',self.home),('Processi',self.tasks),('Giochi',self.games),('Sistema',self.system),('Wallpaper',self.wallpaper),('Aspetto',self.style_page),('Curve HP',self.fan_page)]):
+        for i,(name,fn) in enumerate([('Overview',self.home),('Processes',self.tasks),('Games',self.games),('System',self.system),('Wallpaper',self.wallpaper),('Appearance',self.style_page),('HP fan curves',self.fan_page)]):
             if i==4:
                 nav.addSpacing(22)
-                label(nav,'   PERSONALIZZA',11,'#92919f',750)
+                label(nav,'   CUSTOMIZE',11,'#92919f',750)
                 nav.addSpacing(9)
             b=button(nav,'  '+name,lambda _,i=i:self.navigate(i))
             b.setObjectName('tab')
@@ -611,10 +612,10 @@ class Pulse(QMainWindow):
         label(nav,'  '+HW['family'].upper()[:14],14,'#eeeef6',750)
         sub(nav,'  '+HW['board'][:8]+'   /   '+HW['bios'][:8])
         nav.addSpacing(10)
-        button(nav,'Esporta CSV',self.export)
+        button(nav,'Export CSV',self.export)
         outer.addWidget(self.stack,1)
         bottom=row(outer)
-        self.status=sub(bottom,'Lettura dei sensori…')
+        self.status=sub(bottom,'Reading sensors…')
         bottom.addStretch()
         self.clock=sub(bottom)
         self.timer=QTimer(self)
@@ -626,11 +627,11 @@ class Pulse(QMainWindow):
         self.wall_dir=Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation))/'Wallpapers'
         self.cache=Path.home()/'.local/share/victus-pulse/sfondi'
         self.collection=QComboBox()
-        self.collection.addItems(['HP • Immagini dal sito OMEN','OMEN Hub • Cartella collegata','I miei wallpaper','Preferiti','Wallhaven • Online'])
+        self.collection.addItems(['HP • Images from the OMEN website','OMEN Hub • Linked folder','My wallpapers','Favorites','Wallhaven • Online'])
         r=row(l)
         r.addWidget(self.collection,1)
-        self.linker=button(r,'Collega cartella Hub',self.link_folder)
-        self.refresh=button(r,'Aggiorna',self.load_gallery)
+        self.linker=button(r,'Link Hub folder',self.link_folder)
+        self.refresh=button(r,'Refresh',self.load_gallery)
         self.wh_button=button(r,'Wallhaven',lambda:self.collection.setCurrentIndex(4))
         self.wh_button.setCheckable(True)
         self.wh_button.clicked.connect(lambda:self.wh_button.setChecked(self.collection.currentIndex()==4))
@@ -641,16 +642,16 @@ class Pulse(QMainWindow):
         line.setContentsMargins(0,0,0,0)
         self.wh_query=QLineEdit()
         self.wh_query.setMaxLength(140)
-        self.wh_query.setPlaceholderText('Cerca su Wallhaven…')
+        self.wh_query.setPlaceholderText('Search Wallhaven…')
         self.wh_query.setClearButtonEnabled(True)
         self.wh_query.setStyleSheet('background:#24242d;border:1px solid #444453;border-radius:4px;padding:9px')
         self.wh_query.returnPressed.connect(self.wh_search)
         line.addWidget(self.wh_query,1)
         self.wh_sort=QComboBox()
-        for title,sort in [('Popolari','toplist'),('Recenti','date_added'),('Rilevanza','relevance'),('Più apprezzati','favorites')]:
+        for title,sort in [('Popular','toplist'),('Latest','date_added'),('Relevance','relevance'),('Most favorited','favorites')]:
             self.wh_sort.addItem(title,sort)
         line.addWidget(self.wh_sort)
-        button(line,'Cerca',self.wh_search).setObjectName('primary')
+        button(line,'Search',self.wh_search).setObjectName('primary')
         self.wh_prev=button(line,'‹',lambda:self.wh_move(-1))
         self.wh_page=label(line,'1 / 1',13)
         self.wh_next=button(line,'›',lambda:self.wh_move(1))
@@ -673,16 +674,16 @@ class Pulse(QMainWindow):
         l.addWidget(self.gallery,1)
         self.detail=label(l,'',15,'#ebedf2',650)
         r=row(l)
-        self.openwall=button(r,'Anteprima',lambda:self.wh_get(self.fullscreen))
-        self.star=button(r,'☆  Preferito',lambda on:self.wh_get(lambda:self.favorite(on)))
+        self.openwall=button(r,'Preview',lambda:self.wh_get(self.fullscreen))
+        self.star=button(r,'☆  Favorite',lambda on:self.wh_get(lambda:self.favorite(on)))
         self.star.setCheckable(True)
-        self.wh_save=button(r,'Scarica',lambda:self.wh_get(lambda:None))
-        self.wh_origin=button(r,'Fonte ↗',self.wh_source)
+        self.wh_save=button(r,'Download',lambda:self.wh_get(lambda:None))
+        self.wh_origin=button(r,'Source ↗',self.wh_source)
         r.addStretch()
         self.crop=QComboBox()
-        self.crop.addItems(['Riempi','Adatta','Estendi'])
+        self.crop.addItems(['Fill','Fit','Stretch'])
         r.addWidget(self.crop)
-        self.applywall=button(r,'Applica al desktop',lambda:self.wh_get(self.setwall))
+        self.applywall=button(r,'Set wallpaper',lambda:self.wh_get(self.setwall))
         self.applywall.setObjectName('primary')
         self.collection.currentIndexChanged.connect(self.load_gallery)
         self.loading=False
@@ -707,12 +708,12 @@ class Pulse(QMainWindow):
         self.wh_next.setEnabled(False)
         if isinstance(result,Exception):
             self.wh_page.setText(str(self.wh_num))
-            self.hint.setText('Ricerca non riuscita. '+str(result)[:160])
+            self.hint.setText('Search failed. '+str(result)[:160])
             return
         items,self.wh_last,total,errors=result
         self.wh_page.setText(f'{self.wh_num} / {self.wh_last}')
         self.wh_next.setEnabled(self.wh_num<self.wh_last)
-        self.hint.setText(f'Wallhaven   /   SFW   ·   {total} risultati'+(f'   ·   {errors} anteprime non disponibili' if errors else ''))
+        self.hint.setText(f'Wallhaven   /   SFW   ·   {total} results'+(f'   ·   {errors} previews unavailable' if errors else ''))
         for path,size,img,url in items:
             self.wh_files[path]=url
             item=QListWidgetItem(QIcon(QPixmap.fromImage(img)),f'{size.width()} × {size.height()}')
@@ -728,7 +729,7 @@ class Pulse(QMainWindow):
         from wallhaven import download
         url=self.wh_files[path]
         self.wh_controls(True)
-        self.note('Scaricamento originale da Wallhaven…')
+        self.note('Downloading original from Wallhaven…')
         self.wh_callback=action
         self.job(lambda:download(path,url),self.wh_done)
     def wh_done(self,result):
@@ -737,7 +738,7 @@ class Pulse(QMainWindow):
             self.note(str(result))
             self.selected()
             return
-        self.note('Salvato in '+str(self.wall_dir))
+        self.note('Saved to '+str(self.wall_dir))
         self.wh_callback()
         self.selected()
     def wh_source(self):
@@ -746,7 +747,7 @@ class Pulse(QMainWindow):
         code=Path(item.data(Qt.ItemDataRole.UserRole)[0]).stem.split('-')[-1]
         if re.fullmatch('[a-z0-9]{6}',code):QDesktopServices.openUrl(QUrl('https://wallhaven.cc/w/'+code))
     def link_folder(self):
-        path=QFileDialog.getExistingDirectory(self,'Cartella con gli sfondi scaricati da OMEN Gaming Hub')
+        path=QFileDialog.getExistingDirectory(self,'Choose the folder containing OMEN Gaming Hub wallpapers')
         if path:
             self.pref.setValue('hubFolder',path)
             if self.collection.currentIndex()==1:self.load_gallery()
@@ -762,7 +763,7 @@ class Pulse(QMainWindow):
         self.wh_controls(True)
         self.gallery.clear()
         self.selected()
-        self.hint.setText('Caricamento delle anteprime…')
+        self.hint.setText('Loading previews…')
         if idx==4:
             from wallhaven import search
             args=(*self.wh_params,self.wh_num,self.wall_dir)
@@ -804,10 +805,10 @@ class Pulse(QMainWindow):
         if isinstance(result,Exception):return self.hint.setText(str(result))
         idx,items,failed=result
         if idx!=self.collection.currentIndex():return self.load_gallery()
-        msg=['Immagini promozionali di HP dal sito OMEN. Il catalogo online di Gaming Hub resta separato.',
-             self.pref.value('hubFolder','') or 'Collega una cartella con gli originali salvati da OMEN Gaming Hub.',
-             str(self.wall_dir),'Aggiungi immagini da qualsiasi raccolta con il pulsante Preferito.'][idx]
-        self.hint.setText(msg+(f'   ·   {failed} non disponibili' if failed else ''))
+        msg=['Promotional images from the HP OMEN website. The Gaming Hub catalog is separate.',
+             self.pref.value('hubFolder','') or 'Link a folder containing wallpapers saved from OMEN Gaming Hub.',
+             str(self.wall_dir),'Use the Favorite button to add images from any collection.'][idx]
+        self.hint.setText(msg+(f'   ·   {failed} unavailable' if failed else ''))
         for path,size,img in items:
             it=QListWidgetItem(QIcon(QPixmap.fromImage(img)),Path(path).stem)
             it.setData(Qt.ItemDataRole.UserRole,(path,size))
@@ -824,7 +825,7 @@ class Pulse(QMainWindow):
             path,size=item.data(Qt.ItemDataRole.UserRole)
             self.wh_save.setVisible(path in self.wh_files)
             self.wh_save.setEnabled(not self.loading and not Path(path).exists())
-            self.wh_save.setText('Salvato' if Path(path).exists() else 'Scarica')
+            self.wh_save.setText('Saved' if Path(path).exists() else 'Download')
             self.wh_origin.setVisible(bool(re.fullmatch('wallhaven-[a-z0-9]{6}',Path(path).stem)))
             self.star.setChecked(path in self.pref.value('favorites',[],type=list))
             self.detail.setText(Path(path).stem[:56]+f'     /     {size.width()} × {size.height()} px')
@@ -841,30 +842,30 @@ class Pulse(QMainWindow):
         box=QVBoxLayout(dlg)
         area=self.screen().availableGeometry().size()*.82
         img=QPixmap(path)
-        if img.isNull():return self.note('Immagine non disponibile')
+        if img.isNull():return self.note('Image unavailable')
         label(box).setPixmap(img.scaled(area,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
         dlg.exec()
     def setwall(self):
         path=self.gallery.currentItem().data(Qt.ItemDataRole.UserRole)[0]
         mode=['preserveAspectCrop','preserveAspectFit','stretch'][self.crop.currentIndex()]
-        if not Path(path).is_file():return self.note('File non disponibile')
+        if not Path(path).is_file():return self.note('File unavailable')
         try:
             run('plasma-apply-wallpaperimage','--fill-mode',mode,path)
-            self.note('Sfondo applicato a KDE Plasma')
+            self.note('Wallpaper applied to KDE Plasma')
         except Exception as e:self.note(str(e))
     def fan_page(self,l):
         p=panel(l)
         h=row(p)
-        self.livefans=label(h,'Lettura…',16,'#ffffff',700)
+        self.livefans=label(h,'Reading…',16,'#ffffff',700)
         h.addStretch()
-        self.auto_hp=button(h,'Ripristina Auto HP',lambda:self.apply('fan','2'))
+        self.auto_hp=button(h,'Restore HP Auto',lambda:self.apply('fan','2'))
         self.auto_hp.setEnabled(False)
-        sub(p,'In Auto il firmware regola le ventole per il profilo attivo. I dati della tabella servono solo per consultazione.').setWordWrap(True)
+        sub(p,'In Auto mode, the firmware controls fan speeds for the active profile. The table is for reference only.').setWordWrap(True)
         r=row(p)
         self.sources=QComboBox()
-        self.sources.addItem('CachyOS   /   Misure della sessione',None)
+        self.sources.addItem('CachyOS   /   Session readings',None)
         r.addWidget(self.sources,1)
-        button(r,'Importa tabella Windows',self.add_table)
+        button(r,'Import Windows table',self.add_table)
         self.curve_note=sub(p)
         self.curve_note.setWordWrap(True)
         self.fan_grid=QTableWidget(0,4)
@@ -881,9 +882,9 @@ class Pulse(QMainWindow):
         self.render_table()
     def register_table(self,f):
         profile,rows=hp_table(f)
-        self.sources.addItem('BIOS da Windows   /   '+profile+'   /   '+f.stem[-15:],rows)
+        self.sources.addItem('BIOS from Windows   /   '+profile+'   /   '+f.stem[-15:],rows)
     def add_table(self):
-        path,_=QFileDialog.getOpenFileName(self,'Tabella di LeggiCurveHP.ps1','','CSV (*.csv)')
+        path,_=QFileDialog.getOpenFileName(self,'Table from ReadHPCurves.ps1','','CSV (*.csv)')
         if not path:return
         try:
             src=Path(path)
@@ -894,15 +895,15 @@ class Pulse(QMainWindow):
             self.register_table(out)
             self.sources.setCurrentIndex(self.sources.count()-1)
         except (ValueError,TypeError,KeyError,OSError,csv.Error) as e:
-            QMessageBox.warning(self,'Importazione non riuscita','Usa il CSV di LeggiCurveHP.ps1 dello stesso PC e BIOS.\n'+str(e))
+            QMessageBox.warning(self,'Import failed','Use the CSV from ReadHPCurves.ps1 on the same PC and BIOS version.\n'+str(e))
     def render_table(self,*args):
         data=self.sources.currentData()
         if data:
-            titles=['Livello','Soglia °C','Ventola 1 · valore BIOS','Ventola 2 · valore BIOS']
+            titles=['Level','Threshold °C','Fan 1 · BIOS value','Fan 2 · BIOS value']
             lines=[[i+1,*v] for i,v in enumerate(data)]
-            note='Tabella del BIOS letta da Windows. I livelli sono valori grezzi. Il profilo è indicato da chi ha effettuato la lettura.'
+            note='BIOS table read from Windows. Levels are raw values. The person who exported this table supplied the profile name.'
         else:
-            titles=['CPU °C','Ventola 1 · rpm medi','Ventola 2 · rpm medi','Campioni']
+            titles=['CPU °C','Fan 1 · average RPM','Fan 2 · average RPM','Samples']
             buckets={}
             profile=self.log[-1]['hp'] if self.log else ''
             for d in self.log:
@@ -912,7 +913,7 @@ class Pulse(QMainWindow):
                 group[1]+=d['fan2']
                 group[2]+=1
             lines=[[f'{t} – {t+4}',round(a/n),round(b/n),n] for t,(a,b,n) in sorted(buckets.items())]
-            note='Solo letture in Auto per il profilo corrente. Le medie per temperatura CPU risentono anche del carico GPU e dei ritardi del firmware. Non identificano le soglie di attivazione.'
+            note='Auto readings for the current profile only. GPU load and firmware delays also affect average fan speeds. These averages cannot identify activation thresholds.'
         self.curve_note.setText(note)
         self.fan_grid.setHorizontalHeaderLabels(titles)
         self.fan_grid.setRowCount(len(lines))
@@ -923,8 +924,8 @@ class Pulse(QMainWindow):
                 self.fan_grid.setItem(i,j,item)
     def style_page(self,l):
         p=panel(l)
-        label(p,'Colore interfaccia',20,'#ffffff',700)
-        sub(p,'Personalizza la navigazione e i controlli attivi.')
+        label(p,'Accent color',20,'#ffffff',700)
+        sub(p,'Choose a color for navigation and active controls.')
         r=row(p)
         self.swatches=QButtonGroup(self)
         for name,c in COLORS:
@@ -933,26 +934,26 @@ class Pulse(QMainWindow):
             b.setCheckable(True)
             self.swatches.addButton(b)
             b.setChecked(self.pref.value('accent','#ff4056')==c)
-        label(p,'Monitoraggio',20,'#ffffff',700)
-        self.topmost=QCheckBox('Mantieni la finestra in primo piano')
+        label(p,'Monitoring',20,'#ffffff',700)
+        self.topmost=QCheckBox('Keep window on top')
         self.topmost.toggled.connect(self.pin)
         p.addWidget(self.topmost)
-        self.temp_mode=QCheckBox('Mostra le temperature di CPU e GPU nei grafici al posto del carico')
+        self.temp_mode=QCheckBox('Show CPU and GPU temperatures instead of usage in charts')
         self.temp_mode.setChecked(self.pref.value('temps',False,type=bool))
         self.temp_mode.toggled.connect(self.change_chart)
         p.addWidget(self.temp_mode)
-        sub(p,'La scala dei grafici va da 0 a 100. I valori istantanei restano visibili.')
+        sub(p,'Charts use a 0–100 scale. Live readings remain visible.')
         p.addSpacing(15)
         if B.exists():
-            label(p,'Cambio automatico del profilo Linux',20)
-            sub(p,'Solo al collegamento o scollegamento del caricatore. Il profilo Linux può cambiare anche quello HP.')
+            label(p,'Automatic Linux power profiles',20)
+            sub(p,'Applies when you plug in or unplug the charger. Linux power settings may also change the HP profile.')
             profiles=linux_profiles()
-            for ac,name in [('1','Collego il caricatore'),('0','Passo a batteria')]:
+            for ac,name in [('1','When plugged in'),('0','When on battery')]:
                 line=row(p)
                 label(line,name)
                 line.addStretch()
                 box=QComboBox()
-                box.addItem('Nessuna modifica','')
+                box.addItem('No change','')
                 for k in profiles:box.addItem(power[k],k)
                 box.setCurrentIndex(max(0,box.findData(self.pref.value('ac'+ac,''))))
                 box.currentIndexChanged.connect(lambda _,ac=ac,box=box:self.pref.setValue('ac'+ac,box.currentData()))
@@ -961,7 +962,7 @@ class Pulse(QMainWindow):
                 box.setEnabled(bool(profiles))
         p.addStretch()
     def automate(self,d):
-        ac=d['rete']
+        ac=d['ac_power']
         if ac not in self.rules or self.busy:return
         before,self.previous_ac=self.previous_ac,ac
         target=self.rules[ac].currentData()
@@ -1009,21 +1010,21 @@ class Pulse(QMainWindow):
             self.metrics[key]=(val,temp,chart,sub(p))
         r=row(l)
         a=panel(r)
-        label(a,'Profilo termico HP',17,'#ffffff',650)
+        label(a,'HP thermal profile',17,'#ffffff',650)
         self.choices(a,'hp',modes)
-        label(a,'Energia di Linux',17,'#ffffff',650)
+        label(a,'Linux power mode',17,'#ffffff',650)
         self.choices(a,'linux',power)
-        self.profile_hint=sub(a,'Il cambio di energia può aggiornare anche il profilo HP.')
+        self.profile_hint=sub(a,'Power settings can also change the HP profile.')
         b=panel(r)
-        label(b,'Raffreddamento',17,'#ffffff',650)
+        label(b,'Cooling',17,'#ffffff',650)
         self.choices(b,'fan',fans)
         self.rpm=label(b,'—',21,mint,650)
-        self.fan_hint=sub(b,'Auto affida entrambe le ventole al firmware HP.')
+        self.fan_hint=sub(b,'Auto lets HP firmware control both fans.')
         c=panel(l)
         c.parentWidget().setMaximumHeight(105)
         self.quick=label(c,'',14,'#cad6ea')
         r=row(c)
-        label(r,'Schermo')
+        label(r,'Display')
         self.slider=QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(5,100)
         self.slider.setEnabled(False)
@@ -1039,13 +1040,13 @@ class Pulse(QMainWindow):
     def tasks(self,l):
         p=panel(l)
         h=row(p)
-        label(h,'Processi del tuo utente',18)
+        label(h,'Your processes',18)
         h.addStretch()
         self.sort=QComboBox()
-        self.sort.addItems(['Ordina per CPU','Ordina per memoria'])
+        self.sort.addItems(['Sort by CPU','Sort by memory'])
         h.addWidget(self.sort)
         self.table=QTableWidget(0,5)
-        self.table.setHorizontalHeaderLabels(['Processo','PID','CPU totale','RAM (MiB)','Nice'])
+        self.table.setHorizontalHeaderLabels(['Process','PID','Total CPU','RAM (MiB)','Nice'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -1053,23 +1054,23 @@ class Pulse(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setShowGrid(False)
         p.addWidget(self.table)
-        sub(p,'I primi 60 processi. Un valore nice più alto riduce la priorità CPU del thread principale.')
-        button(p,'Riduci priorità del processo selezionato',self.lower_priority)
+        sub(p,'Top 60 processes. A higher nice value lowers the CPU priority of the main thread.')
+        button(p,'Lower selected process priority',self.lower_priority)
     def lower_priority(self):
         item=self.table.item(self.table.currentRow(),0)
-        if item is None:return self.note('Seleziona un processo.')
+        if item is None:return self.note('Select a process.')
         pid,created=item.data(Qt.ItemDataRole.UserRole)
         try:
             proc=ps.Process(pid)
-            if proc.create_time()!=created or proc.uids().real!=os.getuid():raise RuntimeError('Processo cambiato')
+            if proc.create_time()!=created or proc.uids().real!=os.getuid():raise RuntimeError('Process changed')
             v=min(19,proc.nice()+5)
-            if QMessageBox.question(self,'Priorità CPU',f'Portare {proc.name()} (PID {pid}) a nice {v}? Per ripristinarlo potrebbe servire riavviare il programma.')==QMessageBox.StandardButton.Yes:
+            if QMessageBox.question(self,'CPU priority',f'Set {proc.name()} (PID {pid}) to nice {v}? You may need to restart the program to restore its priority.')==QMessageBox.StandardButton.Yes:
                 proc.nice(v)
                 self.note(f'PID {pid}  ·  nice {proc.nice()}')
         except Exception as e:self.note(str(e))
     def games(self,l):
         p=panel(l)
-        label(p,'Libreria Steam',20,mint,650)
+        label(p,'Steam library',20,mint,650)
         self.gameslist=QComboBox()
         for f in sorted((Path.home()/'.local/share/Steam/steamapps').glob('appmanifest_*.acf')):
             n=re.search(r'"name"\s+"([^"]+)"',read(f))
@@ -1077,10 +1078,10 @@ class Pulse(QMainWindow):
             if n and app.isdigit() and not n[1].startswith(('Steam Linux','Proton ','Steamworks')):
                 self.gameslist.addItem(n[1],app)
         p.addWidget(self.gameslist)
-        button(p,'Avvia con Steam',self.launch).setEnabled(bool(self.gameslist.count() and shutil.which('steam')))
-        label(p,'Opzioni di avvio per Steam',18)
+        button(p,'Launch with Steam',self.launch).setEnabled(bool(self.gameslist.count() and shutil.which('steam')))
+        label(p,'Steam launch options',18)
         self.flags=[]
-        for cmd,t in [('prime-run','Usa la GPU NVIDIA'),('gamemoderun','GameMode  ·  ottimizzazione durante la partita'),('mangohud','MangoHud  ·  FPS e sensori in sovrimpressione')]:
+        for cmd,t in [('prime-run','Use the NVIDIA GPU'),('gamemoderun','GameMode  ·  Optimize while gaming'),('mangohud','MangoHud  ·  FPS and sensor overlay')]:
             if cmd=='prime-run' and HW['vendor']!='NVIDIA':continue
             c=QCheckBox(t)
             c.setEnabled(bool(shutil.which(cmd)))
@@ -1088,41 +1089,41 @@ class Pulse(QMainWindow):
             p.addWidget(c)
             c.toggled.connect(self.preview)
         self.command=label(p,'%command%',16,blue)
-        button(p,'Copia opzioni',lambda:QApplication.clipboard().setText(self.command.text()))
-        sub(p,'Incolla nelle proprietà del gioco su Steam, in Generali → Opzioni di avvio. Verifica prima le opzioni esistenti.')
+        button(p,'Copy options',lambda:QApplication.clipboard().setText(self.command.text()))
+        sub(p,'In Steam, open the game’s Properties → General → Launch Options. Check existing options before pasting.')
         p.addStretch()
     def preview(self):
         self.command.setText(' '.join([cmd for cmd,c in self.flags if c.isChecked()]+['%command%']))
     def launch(self):
-        if not QProcess.startDetached('/usr/bin/steam',['-applaunch',self.gameslist.currentData()])[0]:self.note('Avvio di Steam fallito')
+        if not QProcess.startDetached('/usr/bin/steam',['-applaunch',self.gameslist.currentData()])[0]:self.note('Steam failed to start')
     def system(self,l):
         p=panel(l)
-        label(p,'Hardware e alimentazione',19,mint,650)
+        label(p,'Hardware and power',19,mint,650)
         label(p,HW['model']+'    /    '+HW['board']+'    /    BIOS '+HW['bios']).setWordWrap(True)
         sub(p,platform.freedesktop_os_release().get('PRETTY_NAME','Linux')+'    /    '+os.uname().release)
         full=num(B/'energy_full',1e6)
         design=num(B/'energy_full_design',1e6)
-        if B.exists():label(p,f'Batteria    {fmt(full," Wh",1)} su {fmt(design," Wh",1)} di progetto    ·    '+fmt(100*full/design if full and design else None,' %'))
+        if B.exists():label(p,f'Battery    {fmt(full," Wh",1)} of {fmt(design," Wh",1)} design capacity    ·    '+fmt(100*full/design if full and design else None,' %'))
         self.storage=label(p)
         self.more=label(p)
         self.peaks=label(p)
-        label(p,'Interfacce di controllo',18,blue,650)
+        label(p,'Control interfaces',18,blue,650)
         self.check=label(p)
-        self.support=sub(p,'Rilevamento interfacce…')
+        self.support=sub(p,'Detecting interfaces…')
         self.support.setWordWrap(True)
-        self.access=button(p,'Autorizza ventole e profili HP',self.configure_access)
-        self.access.setVisible(control_group() and (ROOT/'configura-hp').exists())
+        self.access=button(p,'Authorize HP fans and profiles',self.configure_access)
+        self.access.setVisible(control_group() and (ROOT/'configure-hp').exists())
         self.refresh_access()
-        sub(p,'Grafici degli ultimi 120 secondi. Il CSV contiene fino a 1.800 campioni della sessione corrente.')
-        button(p,'Azzera cronologia e picchi',self.clear)
+        sub(p,'Charts show the last 120 seconds. CSV exports include up to 1,800 samples from this session.')
+        button(p,'Clear history and peaks',self.clear)
         p.addStretch()
     def refresh_access(self):
-        self.access.setText('Revoca accesso rapido HP' if installed_control() else 'Autorizza ventole e profili HP')
+        self.access.setText('Revoke HP quick access' if installed_control() else 'Authorize HP fans and profiles')
     def configure_access(self):
         if self.busy:return
         enable=not installed_control()
-        msg=('Consenti al gruppo victus nella sessione locale attiva di usare Automatiche, Massime e i quattro profili HP senza ulteriori password? KDE chiederà conferma per installare il controllo.' if enable else 'Rimuovere il controllo rapido e ripristinare le richieste di autorizzazione?')
-        if QMessageBox.question(self,'Controllo HP',msg)!=QMessageBox.StandardButton.Yes:return
+        msg=('Allow the victus group in an active local session to use Auto, Max and the four HP profiles without further password prompts? KDE will ask you to authorize the installation.' if enable else 'Remove quick access and restore authorization prompts?')
+        if QMessageBox.question(self,'HP controls',msg)!=QMessageBox.StandardButton.Yes:return
         self.begin_access(enable)
     def begin_access(self,enable):
         self.busy=True
@@ -1130,7 +1131,7 @@ class Pulse(QMainWindow):
         self.access.setEnabled(False)
         for group in self.controls.values():
             for b in group.values():b.setEnabled(False)
-        self.note('Conferma la richiesta di KDE…')
+        self.note('Confirm the KDE prompt…')
         self.job(lambda:setup_access(enable),self.access_done)
     def access_done(self,result):
         self.access.setEnabled(True)
@@ -1138,22 +1139,22 @@ class Pulse(QMainWindow):
         self.monitor.next_check=0
         self.applied(result)
         if not isinstance(result,Exception):
-            self.note('Accesso rapido HP attivo' if installed_control() else 'Accesso rapido HP revocato')
+            self.note('HP quick access enabled' if installed_control() else 'HP quick access revoked')
     def clear(self):
         self.log.clear()
         self.render_table()
         for _,_,g,_ in self.metrics.values():g.data.clear();g.update()
         self.peaks.clear()
-        self.note('Cronologia azzerata')
+        self.note('History cleared')
     def export(self):
-        path,_=QFileDialog.getSaveFileName(self,'Esporta campioni','victus.csv','CSV (*.csv)')
+        path,_=QFileDialog.getSaveFileName(self,'Export samples','victus.csv','CSV (*.csv)')
         if path and self.log:
             try:
                 with open(path,'w',newline='') as f:
                     w=csv.DictWriter(f,self.log[0].keys(),delimiter=';')
                     w.writeheader()
                     w.writerows(self.log)
-                self.note('CSV salvato')
+                self.note('CSV saved')
             except OSError as e:self.note(str(e))
     def note(self,t):
         self.status.setText(QFontMetrics(self.status.font()).elidedText(t,Qt.TextElideMode.ElideRight,620))
@@ -1172,10 +1173,10 @@ class Pulse(QMainWindow):
         self.busy=True
         self.auto_hp.setEnabled(False)
         if hasattr(self,'quickpanel'):
-            self.quickpanel.stamp.setText('Verifica in corso…')
+            self.quickpanel.stamp.setText('Verifying…')
             for opts in self.quickpanel.actions.values():
                 for b in opts.values():b.setEnabled(False)
-        self.note('Conferma la richiesta di KDE per il controllo HP…' if auth else 'Verifica in corso…')
+        self.note('Confirm the KDE prompt for HP controls…' if auth else 'Verifying…')
         for opts in self.controls.values():
             for b in opts.values():b.setEnabled(False)
         self.slider.setEnabled(False)
@@ -1187,7 +1188,7 @@ class Pulse(QMainWindow):
             if self.request_popup:self.quickpanel.hide()
             if self.request_popup or self.isVisible():
                 QMessageBox.warning(self if self.isVisible() else None,'Victus Pulse',str(r))
-        self.note(str(r) if isinstance(r,Exception) else 'Modifica confermata dal sistema')
+        self.note(str(r) if isinstance(r,Exception) else 'System confirmed the change')
         self.tick()
     def tick(self):
         if self.polling:return
@@ -1198,50 +1199,50 @@ class Pulse(QMainWindow):
         self.polling=False
         if isinstance(result,Exception):return self.note(str(result))
         d,rows=result
-        if not self.log and not self.busy:self.note('Sensori in tempo reale   ·   Grafici 2 min')
+        if not self.log and not self.busy:self.note('Live sensors   ·   2 min charts')
         self.log.append(d)
         self.automate(d)
-        self.clock.setText('Ultima lettura   '+d['ora'][-8:])
+        self.clock.setText('Last reading   '+d['timestamp'][-8:])
         self.ac.setText(power_label(d))
         for key,(v,t,g,s) in self.metrics.items():
             x=d[key+'_pct']
             v.setText(fmt(x,' %'))
             thermal=key!='ram' and self.temp_mode.isChecked()
             g.push(d[key+'_C'] if thermal else x)
-            if key!='ram':t.setToolTip('Grafico temperatura' if thermal else 'Grafico utilizzo')
+            if key!='ram':t.setToolTip('Temperature chart' if thermal else 'Usage chart')
             if key=='ram':
                 t.setText(fmt(d['tot_GiB'],' GiB',1))
-                s.setText(fmt(d['ram_GiB'],' GiB in uso',1))
+                s.setText(fmt(d['ram_GiB'],' GiB in use',1))
             else:
                 t.setText(('↗  ' if thermal else '')+fmt(d[key+'_C'],' °C'))
-                s.setText(fmt(d['cpu_MHz']/1000 if d['cpu_MHz'] else None,' GHz',2)+f'   ·   {ps.cpu_count() or 1} thread' if key=='cpu' else
-                   'GPU in riposo' if d['gpu_riposo'] else fmt(d['gpu_W'],' W',1)+'   ·   '+fmt(d['vram_MiB'],' MiB VRAM'))
+                s.setText(fmt(d['cpu_MHz']/1000 if d['cpu_MHz'] else None,' GHz',2)+f'   ·   {ps.cpu_count() or 1} threads' if key=='cpu' else
+                   'GPU sleeping' if d['gpu_asleep'] else fmt(d['gpu_W'],' W',1)+'   ·   '+fmt(d['vram_MiB'],' MiB VRAM'))
         self.rpm.setText('1    '+fmt(d['fan1'],' rpm')+'       2    '+fmt(d['fan2'],' rpm'))
-        self.quick.setText('SSD   '+fmt(d['ssd_C'],' °C')+'        /        Lettura   '+fmt(d['lettura'],' MiB/s',1)+'        /        Scrittura   '+fmt(d['scrittura'],' MiB/s',1)+'        /        VRAM   '+fmt(d['vram_MiB'],' MiB')+' su '+fmt(d['vram_tot_MiB'],' MiB'))
-        self.io.setText('Rete   ↓ '+fmt(d['download'],'',2)+'   ↑ '+fmt(d['upload'],' MiB/s',2))
+        self.quick.setText('SSD   '+fmt(d['ssd_C'],' °C')+'        /        Read   '+fmt(d['read_MiBs'],' MiB/s',1)+'        /        Write   '+fmt(d['write_MiBs'],' MiB/s',1)+'        /        VRAM   '+fmt(d['vram_MiB'],' MiB')+' of '+fmt(d['vram_tot_MiB'],' MiB'))
+        self.io.setText('Network   ↓ '+fmt(d['download'],'',2)+'   ↑ '+fmt(d['upload'],' MiB/s',2))
         if not self.busy:
             caps=self.monitor.caps
-            available=[t for k,t in [('hp','Profili HP'),('fan','Ventole'),('linux','Energia Linux')] if caps.get(k) and d[k]]
-            if d['light'] is not None:available.append('Schermo')
+            available=[t for k,t in [('hp','HP profiles'),('fan','Fans'),('linux','Linux power')] if caps.get(k) and d[k]]
+            if d['light'] is not None:available.append('Display')
             routes=caps.get('routes',{})
             auth='polkit' in routes.values()
-            self.fan_hint.setText('KDE chiederà conferma per le ventole.' if routes.get('fan')=='polkit' else 'Auto affida entrambe le ventole al firmware HP.')
+            self.fan_hint.setText('KDE will ask you to authorize fan controls.' if routes.get('fan')=='polkit' else 'Auto lets HP firmware control both fans.')
             self.refresh_access()
             protected=[modes[k] for k,r in caps.get('profile_routes',{}).items() if r=='polkit']
-            if routes.get('fan')=='polkit':protected.append('ventole')
+            if routes.get('fan')=='polkit':protected.append('fans')
             via_linux=any(r.startswith('linux/') for r in caps.get('profile_routes',{}).values())
-            self.profile_hint.setText('I profili rapidi regolano anche l’energia Linux.' if via_linux else 'Il cambio di energia può aggiornare anche il profilo HP.')
-            self.support.setText('Controlli disponibili   ·   '+('   /   '.join(available) or 'Solo monitoraggio')+
-                ('\nAutorizzazione KDE richiesta per '+', '.join(protected) if protected else '\nAccesso rapido HP attivo' if 'helper' in routes.values() else ''))
+            self.profile_hint.setText('Quick profiles also change Linux power settings.' if via_linux else 'Power settings can also change the HP profile.')
+            self.support.setText('Available controls   ·   '+('   /   '.join(available) or 'Monitoring only')+
+                ('\nKDE authorization required for '+', '.join(protected) if protected else '\nHP quick access enabled' if 'helper' in routes.values() else ''))
             for k,opts in self.controls.items():
                 for v,b in opts.items():
                     b.setChecked(d[k]==v)
                     enabled=bool(d[k]) and v in caps.get(k,[])
                     b.setEnabled(enabled)
                     r=route_for(caps,k,v)
-                    hint='Richiede autorizzazione KDE' if r=='polkit' else ''
-                    if r.startswith('linux/'):hint='Energia Linux · '+power[r.split('/')[1]]
-                    b.setToolTip(hint if enabled else 'Comando non supportato o servizio assente')
+                    hint='Requires KDE authorization' if r=='polkit' else ''
+                    if r.startswith('linux/'):hint='Linux power · '+power[r.split('/')[1]]
+                    b.setToolTip(hint if enabled else 'Unsupported command or missing service')
             self.slider.setEnabled(d['light'] is not None)
             if not self.light_timer.isActive() and not self.slider.isSliderDown() and d['light'] is not None:
                 self.slider.setValue(d['light'])
@@ -1253,10 +1254,10 @@ class Pulse(QMainWindow):
         self.livefans.setText('HP   /   '+modes.get(d['hp'],'—')+'    ·    '+fans.get(d['fan'],'—')+'    ·    '+fmt(d['fan1'])+' / '+fmt(d['fan2'],' rpm'))
         self.auto_hp.setEnabled(not self.busy and self.controls['fan']['2'].isEnabled() and d['fan']!='2')
         if self.stack.currentIndex()==6 and self.sources.currentIndex()==0:self.render_table()
-        self.storage.setText('NVMe    '+fmt(d['ssd_C'],' °C')+'     /     Dischi    '+fmt(d['lettura'],' MiB/s letti',1)+'    '+fmt(d['scrittura'],' MiB/s scritti',1))
-        self.more.setText(HW['gpu']+'    '+fmt(d['gpu_MHz'],' MHz')+'    /    '+fmt(d['vram_MiB'],' MiB')+' su '+fmt(d['vram_tot_MiB'],' MiB'))
-        self.peaks.setText('Picchi    '+'      '.join(k.upper()+'  '+fmt(max((x[k+'_C'] for x in self.log if x[k+'_C'] is not None),default=None),' °C') for k in ('cpu','gpu')))
-        self.check.setText('HP   '+modes.get(d['hp'],'—')+'     /     Linux   '+power.get(d['linux'],'—')+'     /     Ventole   '+fans.get(d['fan'],'—'))
+        self.storage.setText('NVMe    '+fmt(d['ssd_C'],' °C')+'     /     Drives    '+fmt(d['read_MiBs'],' MiB/s read',1)+'    '+fmt(d['write_MiBs'],' MiB/s write',1))
+        self.more.setText(HW['gpu']+'    '+fmt(d['gpu_MHz'],' MHz')+'    /    '+fmt(d['vram_MiB'],' MiB')+' of '+fmt(d['vram_tot_MiB'],' MiB'))
+        self.peaks.setText('Peaks    '+'      '.join(k.upper()+'  '+fmt(max((x[k+'_C'] for x in self.log if x[k+'_C'] is not None),default=None),' °C') for k in ('cpu','gpu')))
+        self.check.setText('HP   '+modes.get(d['hp'],'—')+'     /     Linux   '+power.get(d['linux'],'—')+'     /     Fans   '+fans.get(d['fan'],'—'))
         if rows is not None:
             table=self.table
             old=table.item(table.currentRow(),0)
@@ -1273,16 +1274,16 @@ class Pulse(QMainWindow):
     def setup_tray(self):
         self.quickpanel=QuickPanel(self)
         self.traymenu=QMenu(self)
-        self.traymenu.addAction('Apri Victus Pulse',self.restore)
+        self.traymenu.addAction('Open Victus Pulse',self.restore)
         self.traymenu.addSeparator()
-        self.traymenu.addAction('Esci',self.exit_all)
+        self.traymenu.addAction('Quit',self.exit_all)
         try:
             if 'KDE' not in os.getenv('XDG_CURRENT_DESKTOP',''):raise ImportError()
             from plasmatray import PlasmaTray
             self.tray=PlasmaTray(self)
             self.tray.show()
         except Exception as exc:
-            if str(exc):print('Tray Qt:',exc,file=sys.stderr)
+            if str(exc):print('Qt tray:',exc,file=sys.stderr)
             self.tray=QSystemTrayIcon(self.windowIcon(),self)
             self.tray.setToolTip('Victus Pulse')
             self.tray.setContextMenu(self.traymenu)
@@ -1329,6 +1330,7 @@ if __name__=='__main__':
     # XWayland supports absolute placement of a top-level popup next to Plasma's tray.
     if os.getenv('WAYLAND_DISPLAY') and os.getenv('DISPLAY') and 'KDE' in os.getenv('XDG_CURRENT_DESKTOP',''):
         os.environ.setdefault('QT_QPA_PLATFORM','xcb;wayland')
+    QLocale.setDefault(QLocale(QLocale.Language.English))
     app=QApplication(sys.argv)
     app.setStyle('Fusion')
     app.setDesktopFileName('it.victuspulse')

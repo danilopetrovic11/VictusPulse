@@ -10,11 +10,11 @@ BASE='https://wallhaven.cc'
 def fetch(url,limit,params=None):
     import requests
     with requests.get(url,params=params,timeout=(4,9),stream=True,allow_redirects=False) as r:
-        if r.status_code==429:raise RuntimeError('Limite Wallhaven raggiunto. Riprova tra un minuto.')
-        if r.status_code!=200:raise RuntimeError(f'Wallhaven non disponibile (HTTP {r.status_code}).')
+        if r.status_code==429:raise RuntimeError('Wallhaven rate limit reached. Try again in a minute.')
+        if r.status_code!=200:raise RuntimeError(f'Wallhaven unavailable (HTTP {r.status_code}).')
         data=bytearray()
         for block in r.iter_content(65536):
-            if len(data)+len(block)>limit:raise ValueError('File troppo grande')
+            if len(data)+len(block)>limit:raise ValueError('File too large')
             data.extend(block)
         return bytes(data)
 
@@ -50,9 +50,9 @@ def download(path,url):
     p.parent.mkdir(parents=True,exist_ok=True)
     if p.exists():
         if QImageReader(str(p)).canRead():return path
-        raise RuntimeError('File locale non leggibile. Spostalo prima di riprovare.')
+        raise RuntimeError('Cannot read the local file. Move it and try again.')
     data=fetch(url,50*1024**2)
-    if QThread.currentThread().isInterruptionRequested():raise RuntimeError('Operazione interrotta')
+    if QThread.currentThread().isInterruptionRequested():raise RuntimeError('Operation cancelled')
     with NamedTemporaryFile(dir=p.parent,delete=False) as tmp:
         temp=Path(tmp.name)
         try:
@@ -60,7 +60,7 @@ def download(path,url):
             tmp.flush()
             reader=QImageReader(str(temp))
             if bytes(reader.format()) not in (b'jpeg',b'png',b'webp') or reader.read().isNull():
-                raise RuntimeError('Formato non supportato o immagine troppo grande.')
+                raise RuntimeError('Unsupported format or image too large.')
             p.hardlink_to(temp)
         finally:temp.unlink(missing_ok=True)
     return path

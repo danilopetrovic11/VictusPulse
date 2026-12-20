@@ -10,7 +10,7 @@ rule=/etc/polkit-1/rules.d/49-victus-pulse.rules
 marker='Victus Pulse HP control v1'
 for f in "$helper" "$rule"; do
     if [[ -L $f ]] || { [[ -e $f ]] && ! grep -Fq "$marker" "$f"; }; then
-        echo "File non gestito da Pulse: $f" >&2
+        echo "File not managed by Pulse: $f" >&2
         exit 1
     fi
 done
@@ -21,7 +21,7 @@ if [[ $1 == remove ]]; then
 fi
 [[ $1 == install ]] || exit 2
 [[ $(< /sys/class/dmi/id/sys_vendor) == HP || $(< /sys/class/dmi/id/sys_vendor) == Hewlett-Packard ]] || exit 3
-getent group victus >/dev/null || { echo 'Gruppo victus assente' >&2; exit 4; }
+getent group victus >/dev/null || { echo 'The victus group is missing' >&2; exit 4; }
 [[ ! -L $dir ]] || exit 5
 install -d -o root -g root -m 755 "$dir"
 [[ $(realpath "$dir") == "$dir" ]] || exit 5
@@ -42,17 +42,17 @@ if kind=='fan' and value in ('0','2'):
     base=Path('/sys/devices/platform/hp-wmi/hwmon')
     nodes=[p for p in base.glob('hwmon*') if re.fullmatch('hwmon[0-9]+',p.name)
            and p.resolve()==p and (p/'name').read_text().strip()=='hp' and (p/'pwm1_enable').is_file()]
-    if len(nodes)!=1:sys.exit('Sensore HP non univoco')
+    if len(nodes)!=1:sys.exit('Expected exactly one HP sensor')
     node=nodes[0]/'pwm1_enable'
-    if node.read_text().strip() not in ('0','2'):sys.exit('Modalità ventole non gestita')
+    if node.read_text().strip() not in ('0','2'):sys.exit('Unsupported fan mode')
 elif kind=='hp' and value in ('balanced','performance','cool','quiet'):
     node=Path('/sys/firmware/acpi/platform_profile')
-    if value not in node.with_name('platform_profile_choices').read_text().split():sys.exit('Profilo non supportato')
+    if value not in node.with_name('platform_profile_choices').read_text().split():sys.exit('Unsupported profile')
 else:sys.exit(2)
 if node.resolve()!=node:sys.exit(3)
 if node.read_text().strip()!=value:
     node.write_text(value+'\n',encoding='ascii')
-if node.read_text().strip()!=value:sys.exit('Modifica non confermata')
+if node.read_text().strip()!=value:sys.exit('Change not confirmed')
 HELPER
 cat > "$policy" <<'POLICY'
 // Victus Pulse HP control v1

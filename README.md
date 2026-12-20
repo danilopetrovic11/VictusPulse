@@ -1,82 +1,82 @@
 # Victus Pulse
 
-Pannello di controllo in italiano per portatili HP Victus e OMEN con **CachyOS e KDE Plasma 6**. Mostra temperature, carico, memoria, batteria e giri delle ventole. Dal vassoio di sistema puoi cambiare profilo termico e selezionare ventole automatiche o massime sui modelli compatibili.
+An English-language control panel for HP Victus and OMEN computers running **CachyOS with KDE Plasma 6**. Monitor temperatures, CPU and GPU load, memory, battery health and fan speeds. Use the system tray to switch thermal profiles or select Auto and Max fan modes on supported hardware.
 
-Progetto indipendente da HP. Provato su un Victus 15-fa1xxx con scheda 8BB1 e BIOS F.20. Le funzioni disponibili dipendono dal firmware e dai driver. Il rilevamento su AMD e desktop è stato provato con dati simulati.
+[User guide](Guide.md) · [Installation](#installation) · [Optional quick access](#optional-quick-access) · [Troubleshooting](#troubleshooting)
 
-[Guida alle funzioni](Guida.md) · [Accesso rapido](#accesso-rapido-facoltativo) · [Risoluzione dei problemi](#risoluzione-dei-problemi)
+Victus Pulse is independent of HP. It has been tested on a Victus 15-fa1xxx with board 8BB1 and BIOS F.20. AMD and desktop detection were tested with simulated data. Available controls depend on your firmware and drivers.
 
-## Installazione su CachyOS
+## Installation
 
-### 1. Installa le dipendenze
+### 1. Install dependencies
 
-Apri Konsole. Il comando usa i repository della distribuzione e può aggiornare anche il resto del sistema. Controlla l'elenco delle modifiche prima di confermare.
+Open Konsole on CachyOS. This command uses your distribution's repositories and may upgrade other system packages. Review the proposed changes before confirming.
 
 ```bash
 sudo pacman -Syu --needed git python python-pyqt6 qt6-svg python-psutil python-requests python-dbus pciutils
 ```
 
-Per le funzioni di KDE servono Plasma, PowerDevil e un agente Polkit attivo. I profili energetici Linux richiedono `powerprofilesctl` e un servizio compatibile. Le letture NVIDIA richiedono `nvidia-smi`. Steam, GameMode e MangoHud sono facoltativi.
+KDE integration uses Plasma, PowerDevil and an active Polkit agent. Linux power profiles require `powerprofilesctl` and a compatible service. NVIDIA readings require `nvidia-smi`. Steam, GameMode and MangoHud are optional.
 
-### 2. Scarica e installa Pulse
+### 2. Download and install
 
 ```bash
 git clone https://github.com/danilopetrovic11/VictusPulse.git
 cd VictusPulse
-bash installa.sh
+bash install.sh
 ```
 
-In alternativa, usa **Code → Download ZIP**, estrai l'archivio e lancia `bash installa.sh` dalla cartella che contiene lo script.
+You can also select **Code → Download ZIP** on GitHub, extract the archive and run `bash install.sh` in the folder containing the script.
 
-Esegui l'installer come utente normale. Copia l'app in `~/.local/share/victus-pulse` e crea la voce del menu KDE. L'installazione di base non modifica le autorizzazioni hardware.
+Run the installer as your regular user. It copies Pulse to `~/.local/share/victus-pulse` and adds a KDE application menu entry. The basic installation leaves hardware permissions unchanged.
 
-### 3. Avvia e verifica
+### 3. Start Pulse
 
-Cerca **Victus Pulse** nel menu di KDE oppure avvia da terminale.
+Search for **Victus Pulse** in the KDE application menu or launch it from a terminal.
 
 ```bash
 /usr/bin/python "$HOME/.local/share/victus-pulse/pulse.py"
 ```
 
-Apri **Sistema** e verifica i controlli disponibili. In **Panoramica** le letture si aggiornano ogni due secondi. Un trattino indica un dato non disponibile. Per partire nel vassoio aggiungi `--tray` al comando.
+Open **System** to check available controls. **Overview** updates every two seconds. A dash indicates a missing reading. Add `--tray` to the launch command to start in the system tray.
 
-## Accesso rapido facoltativo
+## Optional quick access
 
-Se KDE chiede la password a ogni cambio di ventole, puoi autorizzare il controllo rapido. Prima leggi [configura-hp](configura-hp). L'autorizzazione riguarda tutti i processi degli utenti del gruppo locale `victus` con una sessione locale attiva. Consente di scegliere Auto o Massime e i profili HP supportati tra Silenzioso, Fresco, Bilanciato e Prestazioni.
+If KDE asks for a password every time you change the fan mode, you can authorize a dedicated helper. Review [configure-hp](configure-hp) first. Any process running as a member of the local `victus` group in an active local session can then request Auto or Max fan mode and any of the four supported HP profiles without another password prompt.
 
-1. Controlla il gruppo con `getent group victus`. Se esiste già, verifica chi ne fa parte e per quali altri permessi è usato. Se manca, crealo con `sudo groupadd --system victus`.
-2. Se `id -nG` non mostra il gruppo, esegui `sudo usermod -aG victus "$USER"`, termina la sessione KDE e accedi di nuovo.
-3. In **Sistema → Autorizza ventole e profili HP** conferma la richiesta di KDE. L'app installa un programma di controllo di proprietà di root e una regola Polkit dedicata. Percorsi e limiti sono nella [guida](Guida.md#accesso-rapido-alle-ventole-e-ai-profili-hp).
+1. Run `getent group victus`. If the group exists, check its members and any other permissions it grants. If it is missing, create it with `sudo groupadd --system victus`.
+2. Run `id -nG`. If the output does not include `victus`, run `sudo usermod -aG victus "$USER"`, sign out of KDE and sign back in.
+3. In **System → Authorize HP fans and profiles**, approve the KDE prompt. Pulse installs a root-owned helper and a dedicated Polkit rule. See [permissions and limits](Guide.md#hp-quick-access) for details.
 
-Per tornare alle autorizzazioni standard scegli **Sistema → Revoca accesso rapido HP**. Se usi già `victusd`, Pulse dà la precedenza a quel servizio.
+To restore the usual authentication prompts, choose **System → Revoke HP quick access**. If you already use `victusd`, Pulse gives that service priority.
 
-## Risoluzione dei problemi
+## Troubleshooting
 
-| Sintomo | Verifica |
+| Symptom | What to check |
 |---|---|
-| Pulsanti HP disabilitati | Controlla **Sistema**. Il driver HP deve esporre i comandi e il firmware deve supportarli. |
-| Profilo cambiato dopo aver scollegato il cavo | Controlla le regole in **Aspetto** e la gestione energetica di KDE. |
-| L'app resta attiva alla chiusura | Clic destro sull'icona nel vassoio e scegli **Esci**. |
-| Preferisci il controllo del firmware | Seleziona **Automatiche** prima di uscire. Le impostazioni hardware possono restare attive dopo la chiusura. |
+| HP controls are disabled | Check **System**. The driver must expose the controls and the firmware must support them. |
+| The profile changes when you unplug the charger | Check the rules in **Appearance** and KDE power settings. |
+| Pulse keeps running when you close the window | Right-click the tray icon and choose **Quit**. |
+| You want the firmware to manage cooling again | Select **Auto** before quitting. Hardware settings may stay active after Pulse closes. |
 
-## Aggiornamento
+## Updating
 
-Esporta l'eventuale cronologia CSV e scegli **Esci** nel tray. Dal clone Git esegui i comandi seguenti e riapri Pulse.
+Export any sensor history you want to keep, then select **Quit** in the tray. Run these commands in the cloned repository and reopen Pulse.
 
 ```bash
 git pull --ff-only
-bash installa.sh
+bash install.sh
 ```
 
-Se è cambiato `configura-hp`, revoca e riattiva l'accesso rapido per aggiornare anche il programma di sistema.
+If the helper changes, revoke and re-enable quick access to update the system copy. Existing settings and fan tables from the Italian version remain compatible. The English version uses English column names for new sensor CSV exports.
 
-## Disinstallazione
+## Uninstalling
 
-Prima revoca l'accesso rapido se lo avevi attivato. Poi esci dal tray e rimuovi i file dell'app. Questi comandi eliminano anche la cache delle immagini HP nella cartella dell'app. Le immagini salvate in Immagini/Wallpapers e i CSV esportati restano al loro posto.
+Revoke quick access first if you enabled it. Quit Pulse from the tray, then remove the application files. The following commands also remove cached HP images inside the app folder. Downloaded wallpapers in your Pictures folder and CSV files exported elsewhere remain in place.
 
 ```bash
 rm -f -- "$HOME/.local/share/applications/it.victuspulse.desktop"
 rm -rf -- "$HOME/.local/share/victus-pulse"
 ```
 
-Le preferenze restano in `~/.config/VictusPulse/Desktop.conf`. Se hai aggiunto il tuo utente al gruppo solo per Pulse, puoi rimuovere l'appartenenza con `sudo gpasswd -d "$USER" victus`.
+Preferences remain in `~/.config/VictusPulse/Desktop.conf`. If you joined the group solely for Pulse, you can remove your membership with `sudo gpasswd -d "$USER" victus`.
