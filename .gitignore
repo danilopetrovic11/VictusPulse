@@ -1,6 +1,11 @@
+# Python cache and bytecode
 __pycache__/
 *.py[cod]
+
+# Sensor logs and exported fan tables
 *.csv
 *.log
+
+# Local environment
 .venv/
 .env
