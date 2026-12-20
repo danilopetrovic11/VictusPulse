@@ -1,16 +1,20 @@
 # Victus Pulse
 
-An English-language control panel for HP Victus and OMEN computers running **CachyOS with KDE Plasma 6**. Monitor temperatures, CPU and GPU load, memory, battery health and fan speeds. Use the system tray to switch thermal profiles or select Auto and Max fan modes on supported hardware.
+Victus Pulse puts fan speeds and temperatures in the KDE system tray. Click the red V to check how hot your CPU and GPU are, switch profiles or turn the fans up to Max. Pick Auto when you want the firmware to take over again.
+
+Open the full app for live charts, battery health and a CSV export of your session.
 
 [User guide](Guide.md) · [Installation](#installation) · [Optional quick access](#optional-quick-access) · [Troubleshooting](#troubleshooting)
 
-Victus Pulse is independent of HP. It has been tested on a Victus 15-fa1xxx with board 8BB1 and BIOS F.20. AMD and desktop detection were tested with simulated data. Available controls depend on your firmware and drivers.
+**Compatibility** · Tested on a Victus 15-fa1xxx running CachyOS with KDE Plasma 6 (board 8BB1, BIOS F.20). On other Victus and OMEN models, open **System** to see which controls your firmware and drivers support. AMD and desktop detection have only been tested with simulated data.
+
+This is an independent project with no affiliation to HP.
 
 ## Installation
 
 ### 1. Install dependencies
 
-Open Konsole on CachyOS. This command uses your distribution's repositories and may upgrade other system packages. Review the proposed changes before confirming.
+Run this in Konsole on CachyOS. The command also updates system packages, so check the list before you confirm.
 
 ```bash
 sudo pacman -Syu --needed git python python-pyqt6 qt6-svg python-psutil python-requests python-dbus pciutils
@@ -56,12 +60,12 @@ To restore the usual authentication prompts, choose **System → Revoke HP quick
 |---|---|
 | HP controls are disabled | Check **System**. The driver must expose the controls and the firmware must support them. |
 | The profile changes when you unplug the charger | Check the rules in **Appearance** and KDE power settings. |
-| Pulse keeps running when you close the window | Right-click the tray icon and choose **Quit**. |
+| Pulse keeps running when you close the window | Right-click the tray icon and choose **Quit Victus Pulse**. |
 | You want the firmware to manage cooling again | Select **Auto** before quitting. Hardware settings may stay active after Pulse closes. |
 
 ## Updating
 
-Export any sensor history you want to keep, then select **Quit** in the tray. Run these commands in the cloned repository and reopen Pulse.
+Export any sensor history you want to keep, then select **Quit Victus Pulse** in the tray. Run these commands in the cloned repository and reopen Pulse.
 
 ```bash
 git pull --ff-only
