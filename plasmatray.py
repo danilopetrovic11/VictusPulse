@@ -16,7 +16,7 @@ class Menu(dbus.service.Object):
         self.owner=owner
         super().__init__(bus,'/Menu')
     def item(self,i):
-        return dbus.Dictionary([('label',['','Open Victus Pulse','Quit'][i])],signature='sv')
+        return dbus.Dictionary([('label',['','Open Victus Pulse','Quit Victus Pulse'][i])],signature='sv')
     @dbus.service.method(MENU,in_signature='iias',out_signature='u(ia{sv}av)')
     def GetLayout(self,parent,depth,names):
         children=dbus.Array([],signature='v')
@@ -67,7 +67,7 @@ class PlasmaTray(dbus.service.Object):
             self.active=True
     def show(self):
         self.register(self.bus.name_has_owner(WATCH))
-        if not self.active:raise RuntimeError('System tray unavailable')
+        if not self.active:raise RuntimeError('KDE’s system tray is unavailable.')
     def hide(self):
         self.active=False
         self.watch.cancel()
