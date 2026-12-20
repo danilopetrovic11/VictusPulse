@@ -1,0 +1,71 @@
+#!/usr/bin/bash
+# Single administrative setup. No input files or commands supplied by the caller.
+set -euo pipefail
+export PATH=/usr/bin
+umask 022
+[[ $EUID == 0 && $# == 1 ]] || exit 2
+dir=/usr/local/lib/victus-pulse
+helper=$dir/hp-control
+rule=/etc/polkit-1/rules.d/49-victus-pulse.rules
+marker='Victus Pulse HP control v1'
+for f in "$helper" "$rule"; do
+    if [[ -L $f ]] || { [[ -e $f ]] && ! grep -Fq "$marker" "$f"; }; then
+        echo "File non gestito da Pulse: $f" >&2
+        exit 1
+    fi
+done
+if [[ $1 == remove ]]; then
+    rm -f -- "$rule" "$helper"
+    rmdir "$dir" 2>/dev/null || true
+    exit 0
+fi
+[[ $1 == install ]] || exit 2
+[[ $(< /sys/class/dmi/id/sys_vendor) == HP || $(< /sys/class/dmi/id/sys_vendor) == Hewlett-Packard ]] || exit 3
+getent group victus >/dev/null || { echo 'Gruppo victus assente' >&2; exit 4; }
+[[ ! -L $dir ]] || exit 5
+install -d -o root -g root -m 755 "$dir"
+[[ $(realpath "$dir") == "$dir" ]] || exit 5
+for parent in /usr/local /usr/local/lib "$dir"; do
+    [[ $(stat -c %u "$parent") == 0 && $(stat -c %a "$parent") == 755 ]] || exit 5
+done
+tmp=$(mktemp "$dir/.hp-control.XXXXXXXX")
+policy=$(mktemp /etc/polkit-1/rules.d/.pulse.XXXXXXXX)
+trap 'rm -f -- "$tmp" "$policy"' EXIT
+cat > "$tmp" <<'HELPER'
+#!/usr/bin/python -IS
+# Victus Pulse HP control v1
+import os,sys,re
+from pathlib import Path
+if len(sys.argv)!=3 or os.geteuid()!=0:sys.exit(2)
+kind,value=sys.argv[1:]
+if kind=='fan' and value in ('0','2'):
+    base=Path('/sys/devices/platform/hp-wmi/hwmon')
+    nodes=[p for p in base.glob('hwmon*') if re.fullmatch('hwmon[0-9]+',p.name)
+           and p.resolve()==p and (p/'name').read_text().strip()=='hp' and (p/'pwm1_enable').is_file()]
+    if len(nodes)!=1:sys.exit('Sensore HP non univoco')
+    node=nodes[0]/'pwm1_enable'
+    if node.read_text().strip() not in ('0','2'):sys.exit('Modalità ventole non gestita')
+elif kind=='hp' and value in ('balanced','performance','cool','quiet'):
+    node=Path('/sys/firmware/acpi/platform_profile')
+    if value not in node.with_name('platform_profile_choices').read_text().split():sys.exit('Profilo non supportato')
+else:sys.exit(2)
+if node.resolve()!=node:sys.exit(3)
+if node.read_text().strip()!=value:
+    node.write_text(value+'\n',encoding='ascii')
+if node.read_text().strip()!=value:sys.exit('Modifica non confermata')
+HELPER
+cat > "$policy" <<'POLICY'
+// Victus Pulse HP control v1
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.policykit.exec" &&
+        action.lookup("program") === "/usr/local/lib/victus-pulse/hp-control" &&
+        action.lookup("user") === "root" &&
+        subject.local && subject.active && subject.isInGroup("victus")) {
+        return polkit.Result.YES;
+    }
+});
+POLICY
+chmod 0755 "$tmp"
+chmod 0644 "$policy"
+mv -T "$tmp" "$helper"
+mv -T "$policy" "$rule"
