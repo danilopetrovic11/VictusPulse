@@ -4,6 +4,8 @@ See the [README](README.md) for installation, updates and removal.
 
 ## Overview
 
+Press the **OMEN key** to open Pulse. If the window is already open, the same key brings it to the front. To change or remove the shortcut, open **System Settings → Keyboard → Shortcuts** and search for **Victus Pulse**. KDE calls the key `Launch (2)`. If another app already uses it, the installer leaves that shortcut alone.
+
 Pulse reads the sensors every two seconds. The charts show the last two minutes of CPU, GPU and memory use. A dash indicates missing data. Pulse skips polling a suspended GPU. Network speeds combine Ethernet and Wi-Fi, and disk activity is aggregated across drives.
 
 If you use both sets of controls, choose **Linux power mode** first. Changing it can also switch the **HP thermal profile**. Check the highlighted buttons to see which settings are active.

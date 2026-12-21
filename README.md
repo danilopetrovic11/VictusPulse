@@ -36,6 +36,8 @@ Run the installer as your regular user. It copies Pulse to `~/.local/share/victu
 
 ### 3. Start Pulse
 
+On HP Victus and OMEN PCs, the installer sets up the **OMEN key** in KDE Plasma 6 if the key is free. Press it to open Pulse or bring it back from the tray.
+
 Search for **Victus Pulse** in the KDE application menu or launch it from a terminal.
 
 ```bash
